@@ -492,8 +492,8 @@ initializeViewer();
 new ResizeObserver(queueCameraFit).observe(modelViewer);
 
 if (!window.isSecureContext || !('serial' in navigator)) {
-  statusElement.textContent = '不支援 Serial';
-  statusElement.title = '請使用桌面版 Chrome 或 Edge 連接裝置。';
+  statusElement.textContent = '請用 Chrome / Edge';
+  statusElement.title = '此瀏覽器不支援 Web Serial。Safari 無法連接序列裝置，請使用桌面版 Chrome 或 Edge；仍可手動操作滑桿。';
   connectButton.disabled = true;
 }
   </script>

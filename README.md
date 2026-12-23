@@ -3,6 +3,8 @@
 - [3D 旋轉範例](https://maowu.github.io/WebSerialTest/)
 - [最小滑桿範例](https://maowu.github.io/WebSerialTest/basic.html)
 
+> **瀏覽器需求**：請使用桌面版 Chrome 或 Edge 連接 Arduino／M5 Atom。Safari（macOS、iOS）不支援 [Web Serial API](https://developer.mozilla.org/en-US/docs/Web/API/Serial)，無法建立序列埠連線，仍可開啟網頁並手動操作滑桿。
+
 1. Arduino IDE 選擇實際板型（M5Atom 或 Arduino UNO），開啟 `M5Test.ino` 並上傳。AtomS3 請選擇對應板子；使用原生 USB 時須啟用 USB CDC On Boot。
 2. 關閉 Arduino IDE 的 Serial Monitor，在此資料夾執行 `python3 -m http.server 8000 --bind 127.0.0.1 --directory web`。
 3. 使用桌面版 Chrome 或 Edge 開啟 http://localhost:8000，點選「連接裝置」並選擇對應的 USB 序列埠。

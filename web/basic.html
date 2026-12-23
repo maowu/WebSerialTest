@@ -96,7 +96,7 @@ button.addEventListener('click', async () => {
 
 if (!window.isSecureContext || !('serial' in navigator)) {
   button.disabled = true;
-  status.textContent = '僅支援手動滑動 · 此瀏覽器無 Web Serial';
+  status.textContent = '此瀏覽器不支援 Web Serial（例如 Safari）。請使用桌面版 Chrome 或 Edge 連接裝置。';
 }
   </script>
 </body>
