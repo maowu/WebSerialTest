@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Serial Slider</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: #efeee9; color: #202520; font: 16px system-ui, sans-serif; }
+    main { width: min(480px, calc(100% - 32px)); }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    h1 { font-size: 24px; margin: 0; }
+    button { padding: 10px 14px; font: inherit; background: #202520; color: #fff; border: 0; border-radius: 3px; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    output { display: block; margin: 24px 0 10px; font: 48px Menlo, monospace; }
+    input { width: 100%; accent-color: #b44223; height: 38px; margin: 0; }
+    input:disabled { opacity: 1; }
+    .scale { display: flex; justify-content: space-between; font: 12px Menlo, monospace; }
+    #status { font-size: 13px; color: #646a62; margin-top: 18px; overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <main>
+    <header><h1>Serial Slider</h1><button id="connect">連接</button></header>
+    <output id="value" aria-label="滑桿數值">0</output>
+    <input id="slider" type="range" min="0" max="4095" value="0" aria-label="滑桿">
+    <div class="scale"><span>0</span><span>4095</span></div>
+    <p id="status" role="status">未連線 · 可手動滑動</p>
+  </main>
+  <script type="module">
+const button = document.querySelector('#connect');
+const slider = document.querySelector('#slider');
+const output = document.querySelector('#value');
+const status = document.querySelector('#status');
+let reader = null;
+
+function showValue(value) {
+  if (!Number.isFinite(value)) return;
+  slider.value = Math.round(Math.max(0, Math.min(4095, value)));
+  output.textContent = slider.value;
+}
+
+slider.addEventListener('input', () => showValue(Number(slider.value)));
+
+button.addEventListener('click', async () => {
+  if (reader) {
+    button.disabled = true;
+    await reader.cancel().catch(() => {});
+    return;
+  }
+
+  let port = null;
+  let opened = false;
+  button.disabled = true;
+  try {
+    status.textContent = '選擇序列埠…';
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    opened = true;
+    slider.disabled = true;
+    button.textContent = '中斷';
+    status.textContent = '已連線';
+    reader = port.readable.getReader();
+    button.disabled = false;
+
+    const decoder = new TextDecoder();
+    let buffer = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+      for (const line of lines) {
+        try {
+          const event = JSON.parse(line.trim());
+          if (Array.isArray(event) && event[0] === 'slider') showValue(event[1]);
+        } catch (error) {
+          if (!(error instanceof SyntaxError)) throw error;
+        }
+      }
+      if (buffer.length > 4096) buffer = '';
+    }
+    status.textContent = '未連線 · 可手動滑動';
+  } catch (error) {
+    status.textContent = error.name === 'NotFoundError' ? '未連線 · 可手動滑動' : error.message;
+  } finally {
+    if (reader) reader.releaseLock();
+    reader = null;
+    if (opened) await port.close().catch(() => {});
+    slider.disabled = false;
+    button.textContent = '連接';
+    button.disabled = false;
+  }
+});
+
+if (!window.isSecureContext || !('serial' in navigator)) {
+  button.disabled = true;
+  status.textContent = '僅支援手動滑動 · 此瀏覽器無 Web Serial';
+}
+  </script>
+</body>
+</html>

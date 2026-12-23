@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Web Serial 滑桿測試</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: "Avenir Next", "PingFang TC", sans-serif;
+      --paper: #efeee9;
+      --surface: #faf9f5;
+      --ink: #202520;
+      --muted: #646a62;
+      --line: #bfc3b8;
+      --accent: #b44223;
+      --mono: "SFMono-Regular", Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); }
+    main {
+      width: min(1500px, 100%);
+      height: 100vh;
+      height: 100dvh;
+      min-height: 280px;
+      margin: 0 auto;
+      padding: clamp(12px, 2.5vw, 40px);
+      display: grid;
+      grid-template: "header" auto "device" auto "workspace" minmax(0, 1fr) / minmax(0, 1fr);
+      gap: 12px;
+    }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+    .icon { width: 21px; height: 21px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .symbols { position: absolute; width: 0; height: 0; overflow: hidden; }
+    .page-header { grid-area: header; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 0 0 12px; border-bottom: 2px solid var(--ink); }
+    h1 { margin: 0; font-size: clamp(24px, 3.6vw, 40px); font-weight: 700; line-height: 1; letter-spacing: -.055em; white-space: nowrap; }
+    .connection { display: flex; align-items: center; justify-content: flex-end; min-width: 0; gap: 12px; }
+    .baud-rate { font: 12px var(--mono); color: var(--muted); white-space: nowrap; padding-right: 11px; border-right: 1px solid var(--line); }
+    .status { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+    .status::before { content: ""; flex: 0 0 8px; height: 8px; border: 1px solid #757a70; border-radius: 50%; background: transparent; }
+    .status[data-connected="true"] { color: #285c3b; }
+    .status[data-connected="true"]::before { background: #285c3b; border-color: #285c3b; }
+    .icon-button { appearance: none; display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; color: #fff; background: var(--ink); border: 1px solid var(--ink); cursor: pointer; border-radius: 3px; transition: background 150ms ease; }
+    .icon-button:hover:not(:disabled) { background: #414a3e; }
+    .icon-button:focus-visible, .slider:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    .icon-button:disabled { opacity: .5; cursor: default; }
+    .device-info { grid-area: device; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+    .device-info[hidden] { display: none; }
+    .device-info .icon { width: 18px; height: 18px; }
+    .device-name { font-weight: 600; color: var(--ink); }
+    #port-info { font-family: var(--mono); font-size: 11px; }
+    .workspace { grid-area: workspace; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 29%); border: 1px solid var(--line); background: var(--surface); }
+    .viewer { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+    .viewer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 14px; color: var(--muted); min-height: 40px; }
+    .viewer-status { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
+    .viewer-status[data-state="ready"] { color: #285c3b; }
+    .viewer-status[data-state="ready"] .viewer-status-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .viewer-status .icon { width: 17px; height: 17px; }
+    .viewer-status[data-state="loading"] .icon { animation: spin 1.4s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .viewer-stage { flex: 1; position: relative; min-height: 0; background: #deddd7; }
+    .viewer-stage iframe { display: block; width: 100%; height: 100%; position: absolute; inset: 0; border: 0; }
+    .credit { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px; font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); }
+    .credit a { display: flex; align-items: center; gap: 6px; color: var(--ink); text-decoration: none; }
+    .credit a:hover { text-decoration: underline; }
+    .credit .icon { width: 15px; height: 15px; }
+    .instrument { min-width: 0; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
+    .readout { display: grid; grid-template-columns: 1fr; min-width: 0; border-bottom: 1px solid var(--line); }
+    .metric { min-width: 0; padding: clamp(14px, 2.1vw, 28px); display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 12px; }
+    .metric + .metric { border-top: 1px solid var(--line); }
+    .metric .icon { color: var(--muted); }
+    output { min-width: 0; font-family: var(--mono); font-size: clamp(30px, 3.5vw, 58px); color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: -.08em; line-height: 1.08; }
+    output.angle { color: var(--accent); }
+    .position { min-width: 0; padding: clamp(15px, 2.1vw, 30px); }
+    .position-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); }
+    .position-source { display: flex; align-items: center; }
+    .position-source .icon { width: 18px; height: 18px; }
+    .track { position: relative; height: 76px; margin: 5px 0 0; }
+    .travel { position: absolute; inset: 0; display: flex; align-items: center; }
+    .rail { position: absolute; inset: 50% 18px auto; height: 2px; background: var(--ink); }
+    .ticks { position: absolute; inset: auto 18px 4px; height: 8px; background: repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px 5%); border-right: 1px solid var(--line); }
+    .major-ticks { display: flex; justify-content: space-between; position: absolute; inset: auto 18px 4px; }
+    .major-ticks i { width: 1px; height: 14px; background: var(--muted); }
+    .slider { appearance: none; width: 100%; height: 44px; margin: 0; background: transparent; cursor: ew-resize; position: relative; z-index: 1; touch-action: pan-y; }
+    .slider::-webkit-slider-runnable-track { background: transparent; height: 36px; }
+    .slider::-webkit-slider-thumb { appearance: none; width: 36px; height: 36px; border-radius: 50%; background: var(--accent); border: 3px solid var(--surface); outline: 1px solid var(--accent); }
+    .slider::-moz-range-thumb { width: 30px; height: 30px; border-radius: 50%; background: var(--accent); border: 3px solid var(--surface); outline: 1px solid var(--accent); }
+    .slider:disabled { cursor: default; opacity: 1; }
+    .scale { display: flex; justify-content: space-between; margin: 0 18px; font: 11px var(--mono); color: var(--muted); }
+    @media (max-width: 660px) and (orientation: portrait) {
+      main { padding: 10px 12px; gap: 8px; }
+      .page-header { padding-bottom: 8px; gap: 8px; }
+      .connection { gap: 8px; }
+      .baud-rate { display: none; }
+      .status { font-size: 12px; }
+      .workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+      .viewer { border-right: 0; border-bottom: 1px solid var(--line); }
+      .viewer-toolbar { min-height: 31px; padding: 6px 10px; }
+      .viewer-toolbar .icon { width: 17px; height: 17px; }
+      .credit { padding: 6px 10px; }
+      .readout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .metric { padding: 10px 15px; column-gap: 8px; }
+      .metric + .metric { border-top: 0; border-left: 1px solid var(--line); }
+      output { font-size: clamp(24px, 7vw, 38px); }
+      .position { padding: 8px 16px 12px; }
+      .position-header .icon { width: 18px; height: 18px; }
+      .track { height: 64px; margin-top: 0; }
+      .ticks, .major-ticks { bottom: 0; }
+      .scale { margin-top: 3px; }
+    }
+    @media (orientation: landscape) and (max-height: 530px) {
+      main { padding: 8px 12px; gap: 6px; }
+      .page-header { padding-bottom: 5px; }
+      h1 { font-size: 24px; }
+      .workspace { grid-template-columns: minmax(0, 1fr) minmax(210px, 35%); }
+      .viewer-toolbar { padding: 5px 10px; min-height: 28px; }
+      .credit { padding: 5px 10px; }
+      .metric { padding: 9px 14px; }
+      output { font-size: 30px; }
+      .position { padding: 9px 14px; }
+      .track { height: 58px; margin: 0; }
+      .ticks, .major-ticks { bottom: 0; }
+    }
+    @media (orientation: landscape) and (max-height: 350px) {
+      .metric { padding: 6px 12px; }
+      output { font-size: 25px; }
+      .position { padding: 6px 12px; }
+      .track { height: 48px; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before { transition: none !important; animation: none !important; } }
+  </style>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5m6-5v5M7 8h10v3a5 5 0 0 1-5 5v5m0-5a5 5 0 0 1-5-5z"/></symbol>
+    <symbol id="i-unplug" viewBox="0 0 24 24"><path d="M9 3v5m6-5v5M7 8h10v3a5 5 0 0 1-5 5v5m0-5a5 5 0 0 1-5-5zM3 3l18 18"/></symbol>
+    <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/><rect x="10" y="10" width="4" height="4"/><path d="M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3"/></symbol>
+    <symbol id="i-cube" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5ZM3 8v8l9 5 9-5V8m-9 5v8"/></symbol>
+    <symbol id="i-wave" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+    <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M20 8a9 9 0 1 0 1 7M20 3v5h-5"/></symbol>
+    <symbol id="i-slider" viewBox="0 0 24 24"><path d="M3 12h6m6 0h6M12 8v8"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-hand" viewBox="0 0 24 24"><path d="M9 13V5a2 2 0 0 1 4 0v7l1-3a2 2 0 0 1 3 1l1 3 1-1a2 2 0 0 1 2 2v2a5 5 0 0 1-5 5h-3a6 6 0 0 1-5-3l-3-4a2 2 0 0 1 3-2l1 1Z"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M13 5h6v6m0-6-9 9M19 13v6H5V5h6"/></symbol>
+    <symbol id="i-loading" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 1-9 9"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4h.01"/></symbol>
+  </svg>
+  <main>
+    <header class="page-header">
+      <h1>Web Serial</h1>
+      <div class="connection">
+        <span class="baud-rate">115200 baud</span>
+        <span id="status" class="status" role="status">未連線</span>
+        <button id="connect" class="icon-button" aria-label="連接裝置" title="連接裝置">
+          <svg class="icon" aria-hidden="true"><use id="connect-icon" href="#i-plug"></use></svg>
+        </button>
+      </div>
+    </header>
+    <div id="device-info" class="device-info" hidden>
+      <svg class="icon" aria-hidden="true"><use href="#i-chip"></use></svg>
+      <span id="device-name" class="device-name">等待裝置回報</span>
+      <span id="port-info"></span>
+    </div>
+    <div class="workspace">
+      <section class="viewer" aria-label="3D 模型">
+        <div class="viewer-toolbar">
+          <svg class="icon" aria-hidden="true"><use href="#i-cube"></use></svg>
+          <span id="viewer-state" class="viewer-status" data-state="loading" role="status" title="載入中">
+            <svg class="icon" aria-hidden="true"><use id="viewer-icon" href="#i-loading"></use></svg>
+            <span id="viewer-status" class="viewer-status-text">載入中…</span>
+          </span>
+        </div>
+        <div class="viewer-stage">
+          <iframe id="model-viewer" title="Statue girl in Ile de Puteaux, France" sandbox="allow-scripts allow-same-origin allow-popups allow-forms" allow="autoplay; fullscreen; xr-spatial-tracking" allowfullscreen></iframe>
+        </div>
+        <div class="credit">
+          <span>HoangHiepVu</span>
+          <a href="https://sketchfab.com/3d-models/statue-girl-in-ile-de-puteaux-france-ccbd5ce085864cad83d72bf43c4f0a14" target="_blank" rel="noopener noreferrer" aria-label="在 Sketchfab 查看原始模型">
+            <span>Sketchfab</span><svg class="icon" aria-hidden="true"><use href="#i-external"></use></svg>
+          </a>
+        </div>
+      </section>
+      <section class="instrument" aria-label="滑桿測試">
+        <div class="readout">
+          <div class="metric" title="即時數值">
+            <svg class="icon" aria-hidden="true"><use href="#i-wave"></use></svg>
+            <output id="value" aria-label="滑桿數值">—</output>
+          </div>
+          <div class="metric" title="旋轉角度">
+            <svg class="icon" aria-hidden="true"><use href="#i-rotate"></use></svg>
+            <output id="angle" class="angle" aria-label="旋轉角度">0°</output>
+          </div>
+        </div>
+        <div class="position">
+          <div class="position-header">
+            <svg class="icon" aria-hidden="true"><use href="#i-slider"></use></svg>
+            <span id="slider-source" class="position-source" title="手動控制">
+              <svg class="icon" aria-hidden="true"><use id="slider-source-icon" href="#i-hand"></use></svg>
+              <span id="slider-hint" class="sr-only">手動控制</span>
+            </span>
+          </div>
+          <div class="track">
+            <div class="rail" aria-hidden="true"></div>
+            <div class="ticks" aria-hidden="true"></div>
+            <div class="major-ticks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="travel"><input class="slider" id="slider" type="range" min="0" max="4095" value="0" aria-label="3D 旋轉測試滑桿" aria-describedby="slider-hint"></div>
+          </div>
+          <div class="scale"><span>0</span><span>2048</span><span>4095</span></div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <script type="module">
+const baudRate = 115200;
+const sliderMax = 4095;
+const connectButton = document.querySelector('#connect');
+const connectIcon = document.querySelector('#connect-icon');
+const statusElement = document.querySelector('#status');
+const deviceInfo = document.querySelector('#device-info');
+const deviceName = document.querySelector('#device-name');
+const portInfo = document.querySelector('#port-info');
+const valueOutput = document.querySelector('#value');
+const slider = document.querySelector('#slider');
+const sliderHint = document.querySelector('#slider-hint');
+const sliderSource = document.querySelector('#slider-source');
+const sliderSourceIcon = document.querySelector('#slider-source-icon');
+const angleOutput = document.querySelector('#angle');
+const viewerStatus = document.querySelector('#viewer-status');
+const viewerState = document.querySelector('#viewer-state');
+const viewerIcon = document.querySelector('#viewer-icon');
+const modelViewer = document.querySelector('#model-viewer');
+const modelId = 'ccbd5ce085864cad83d72bf43c4f0a14';
+
+let viewerApi = null;
+let initialCamera = null;
+let pendingAngle = 0;
+let cameraFrame = null;
+let lastCameraUpdate = -Infinity;
+let fittingCamera = false;
+let refitPending = false;
+let resizeTimer = null;
+
+let port = null;
+let reader = null;
+let disconnecting = false;
+
+function orbitPosition(camera, degrees) {
+  // Sketchfab uses the Z axis as up. Preserve the initial height and radius.
+  const radians = degrees * Math.PI / 180;
+  const [x, y, z] = camera.position;
+  const [tx, ty] = camera.target;
+  const dx = x - tx;
+  const dy = y - ty;
+  return [
+    tx + dx * Math.cos(radians) - dy * Math.sin(radians),
+    ty + dx * Math.sin(radians) + dy * Math.cos(radians),
+    z
+  ];
+}
+
+function updateCamera(timestamp) {
+  cameraFrame = null;
+  if (!viewerApi || !initialCamera || fittingCamera) return;
+  // Coalesce hardware samples into at most 30 updates per second.
+  if (timestamp - lastCameraUpdate < 1000 / 30) {
+    cameraFrame = requestAnimationFrame(updateCamera);
+    return;
+  }
+  lastCameraUpdate = timestamp;
+  viewerApi.setCameraLookAt(orbitPosition(initialCamera, pendingAngle), initialCamera.target, 0);
+}
+
+function scheduleCamera(degrees) {
+  pendingAngle = degrees;
+  if (viewerApi && initialCamera && !fittingCamera && cameraFrame === null) {
+    cameraFrame = requestAnimationFrame(updateCamera);
+  }
+}
+
+function fitCamera() {
+  if (!viewerApi || !initialCamera) return;
+  if (fittingCamera) {
+    refitPending = true;
+    return;
+  }
+  fittingCamera = true;
+  const reference = initialCamera;
+  // Use the viewer's model bounds and current viewport to calculate the optimum framing.
+  viewerApi.recenterCamera(error => {
+    if (error) {
+      finishCameraFit();
+      return;
+    }
+    viewerApi.getCameraLookAt((cameraError, fitted) => {
+      if (!cameraError && fitted) {
+        const oldOffset = reference.position.map((value, index) => value - reference.target[index]);
+        const fitOffset = fitted.position.map((value, index) => value - fitted.target[index]);
+        const oldDistance = Math.hypot(...oldOffset);
+        const fitDistance = Math.hypot(...fitOffset);
+        if (oldDistance > 0 && Number.isFinite(fitDistance) && fitDistance > 0) {
+          // Tighten Sketchfab's conservative bounding-sphere fit for this statue.
+          const ratio = (fitDistance * 0.60) / oldDistance;
+          initialCamera = {
+            target: fitted.target,
+            position: fitted.target.map((value, index) => value + oldOffset[index] * ratio)
+          };
+        }
+      }
+      finishCameraFit();
+    });
+  });
+}
+
+function finishCameraFit() {
+  fittingCamera = false;
+  if (refitPending) {
+    refitPending = false;
+    fitCamera();
+    return;
+  }
+  scheduleCamera(pendingAngle);
+}
+
+function queueCameraFit() {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(fitCamera, 120);
+}
+
+function setViewerState(state, message, icon) {
+  viewerState.dataset.state = state;
+  viewerState.title = message;
+  viewerStatus.textContent = message;
+  viewerIcon.setAttribute('href', icon);
+}
+
+function setConnectionControl(connected) {
+  const label = connected ? '中斷連線' : '連接裝置';
+  connectButton.setAttribute('aria-label', label);
+  connectButton.title = label;
+  connectIcon.setAttribute('href', connected ? '#i-unplug' : '#i-plug');
+  slider.disabled = connected;
+  const source = connected ? '序列裝置控制' : '手動控制';
+  sliderHint.textContent = source;
+  sliderSource.title = source;
+  sliderSourceIcon.setAttribute('href', connected ? '#i-plug' : '#i-hand');
+}
+
+function initializeViewer() {
+  // Load the viewer asynchronously so serial access remains independent.
+  const script = document.createElement('script');
+  script.src = 'https://static.sketchfab.com/api/sketchfab-viewer-1.12.1.js';
+  const fail = () => setViewerState('error', '載入失敗', '#i-alert');
+  script.onerror = fail;
+  script.onload = () => {
+    if (!window.Sketchfab) { fail(); return; }
+    const client = new window.Sketchfab('1.12.1', modelViewer);
+    client.init(modelId, {
+      autostart: 1,
+      autospin: 0,
+      camera: 0,
+      dnt: 1,
+      success(api) {
+        api.addEventListener('viewerready', () => {
+          api.getCameraLookAt((error, camera) => {
+            if (error || !camera) { fail(); return; }
+            viewerApi = api;
+            initialCamera = camera;
+            api.setUserInteraction(false);
+            api.setEnableCameraConstraints(false, { preventCameraConstraintsFocus: true }, () => {
+              setViewerState('ready', '已就緒', '#i-check');
+              fitCamera();
+            });
+          });
+        });
+        api.start();
+      },
+      error: fail
+    });
+  };
+  document.head.appendChild(script);
+}
+
+function showSlider(value, fromSerial = false) {
+  if (!Number.isFinite(value)) return;
+  const clamped = Math.min(sliderMax, Math.max(0, value));
+  if (fromSerial && statusElement.textContent !== '已連線') statusElement.textContent = '已連線';
+  valueOutput.textContent = Math.round(clamped);
+  slider.value = Math.round(clamped);
+  const degrees = clamped / sliderMax * 360;
+  angleOutput.textContent = `${Math.round(degrees)}°`;
+  scheduleCamera(degrees);
+}
+
+function formatUsbId(id) {
+  return Number.isInteger(id) ? `0x${id.toString(16).toUpperCase().padStart(4, '0')}` : '未知';
+}
+
+function showDeviceInfo(info) {
+  deviceName.textContent = '等待裝置回報';
+  if (info.usbVendorId != null || info.usbProductId != null) {
+    portInfo.textContent = `USB VID ${formatUsbId(info.usbVendorId)} · PID ${formatUsbId(info.usbProductId)}`;
+  } else if (info.bluetoothServiceClassId != null) {
+    portInfo.textContent = `Bluetooth RFCOMM · ${info.bluetoothServiceClassId}`;
+  } else {
+    portInfo.textContent = '此序列埠未提供識別資訊';
+  }
+  deviceInfo.hidden = false;
+}
+
+function receiveLine(line) {
+  // Ignore ESP32 boot messages and malformed packets.
+  try {
+    const event = JSON.parse(line);
+    if (!Array.isArray(event)) return;
+    if (event[0] === 'slider') showSlider(event[1], true);
+    if (event[0] === 'device' && typeof event[1] === 'string' && event[1].trim()) {
+      deviceName.textContent = event[1].trim();
+    }
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+}
+
+async function readSerial() {
+  const decoder = new TextDecoder();
+  let buffer = '';
+  reader = port.readable.getReader();
+  try {
+    while (!disconnecting) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+      for (const line of lines) receiveLine(line.trim());
+      if (buffer.length > 4096) buffer = '';
+    }
+  } finally {
+    reader.releaseLock();
+    reader = null;
+  }
+}
+
+async function connect() {
+  connectButton.disabled = true;
+  statusElement.textContent = '選擇序列埠…';
+  let opened = false;
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate });
+    opened = true;
+    setConnectionControl(true);
+    showDeviceInfo(port.getInfo());
+    statusElement.textContent = '等待資料…';
+    statusElement.dataset.connected = 'true';
+    connectButton.disabled = false;
+    await readSerial();
+    statusElement.textContent = '未連線';
+  } catch (error) {
+    statusElement.textContent = disconnecting || error.name === 'NotFoundError'
+      ? '未連線'
+      : `連線失敗：${error.message}`;
+  } finally {
+    if (opened) {
+      try {
+        await port.close();
+      } catch (error) {
+        console.debug('Serial port already closed or unavailable.', error);
+      }
+    }
+    port = null;
+    setConnectionControl(false);
+    deviceInfo.hidden = true;
+    disconnecting = false;
+    statusElement.dataset.connected = 'false';
+    connectButton.disabled = false;
+  }
+}
+
+connectButton.addEventListener('click', async () => {
+  if (port && reader) {
+    disconnecting = true;
+    connectButton.disabled = true;
+    await reader.cancel().catch(() => {});
+  } else {
+    await connect();
+  }
+});
+
+slider.addEventListener('input', () => showSlider(Number(slider.value)));
+initializeViewer();
+new ResizeObserver(queueCameraFit).observe(modelViewer);
+
+if (!window.isSecureContext || !('serial' in navigator)) {
+  statusElement.textContent = '不支援 Serial';
+  statusElement.title = '請使用桌面版 Chrome 或 Edge 連接裝置。';
+  connectButton.disabled = true;
+}
+  </script>
+</body>
+</html>
